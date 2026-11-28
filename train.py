@@ -127,7 +127,7 @@ def train_net(args, hyp):
 
 if __name__ == '__main__':
     parser = ArgumentParser()
-    parser.add_argument('--max_epochs', type=int, default=100, help='Max number of epochs')
+    parser.add_argument('--max_epochs', type=int, default=150, help='Max number of epochs')
     parser.add_argument('--num_workers', type=int, default=12, help='Number of parallel threads')
     parser.add_argument('--batch_size', type=int, default=16, help='Batch size')
     parser.add_argument('--savedir', default='./testv3', help='Directory to save the results')
