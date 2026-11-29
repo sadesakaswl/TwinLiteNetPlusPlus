@@ -81,7 +81,7 @@ def train_net(args, hyp):
     # Resume training from checkpoint
     if checkpoint is not None:
         start_epoch = checkpoint['epoch']
-        if use_ema:
+        if use_ema and checkpoint.get('ema_state_dict') is not None:
             ema.ema.load_state_dict(checkpoint['ema_state_dict'])
             ema.updates = checkpoint['updates']
         load_optimizer_state(optimizers, checkpoint['optimizer'])
@@ -135,7 +135,8 @@ if __name__ == '__main__':
     parser.add_argument('--resume', type=str, default='', help='Resume training from a checkpoint')
     parser.add_argument('--config', default='nano', help='Model configuration')
     parser.add_argument('--verbose', action='store_true', help='Enable verbose logging')
-    parser.add_argument('--ema', action='store_true', help='Use Exponential Moving Average (EMA)')
+    parser.add_argument('--ema', action=BooleanOptionalAction, default=True,
+                        help='Use Exponential Moving Average (EMA) for validation and saved model weights (default: enabled)')
     parser.add_argument('--parallel-val', action=BooleanOptionalAction, default=True,
                         help='Validate saved epoch weights in a background process (default: enabled)')
     parser.add_argument('--compile', action=BooleanOptionalAction,
