@@ -123,7 +123,7 @@ Training uses BF16 autocast for the model forward on a single GPU with native BF
 
 Both training scripts use EMA weights for validation and saved models by default. Pass `--no-ema` to use the training weights instead. If a resumed checkpoint has no EMA state, EMA starts from the checkpoint's training weights.
 
-Both training scripts validate each epoch's saved weights (EMA when enabled) in a separate process while the next epoch trains. Results include their epoch number, and the run waits for queued validation results before exiting. Validation shares the training CPU or primary GPU, so overlap might not reduce total runtime. Pass `--no-parallel-val` to run validation before starting the next epoch.
+Both training scripts save and validate the model at the end of each epoch. The next epoch starts once validation finishes.
 
 ### Multi-task
 

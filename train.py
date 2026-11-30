@@ -10,7 +10,7 @@ from argparse import ArgumentParser, BooleanOptionalAction
 from model.model import TwinLiteNetPlus
 from loss import TotalLoss
 from utils import build_optimizers, load_optimizer_state, train, val, netParams, save_checkpoint, poly_lr_scheduler
-from utils import parallel_validation, training_amp_dtype, validation_loader
+from utils import training_amp_dtype, validation_loader
 import BDD100K
 
 class ModelEMA:
@@ -37,7 +37,7 @@ class ModelEMA:
 
 def validation_report(loader, model, args):
     da_results, ll_results = val(loader, model, args=args)
-    return (f"Driving Area Segment: mIOU({da_results[2]:.3f})\n"
+    return (f"Driving Area Segment: mIOU({da_results[2]:.3f}); "
             f"Lane Line Segment: Acc({ll_results[0]:.3f}) IOU({ll_results[1]:.3f})")
 
 
@@ -99,32 +99,27 @@ def train_net(args, hyp):
     amp_dtype = training_amp_dtype(train_model)
     scaler = torch.amp.GradScaler('cuda', enabled=amp_dtype == torch.float16)
     
-    device = next(model.parameters()).device
-    with parallel_validation(args, hyp, TwinLiteNetPlus, BDD100K.Dataset, validation_report, device) as submit_validation:
-        if submit_validation is None:
-            valLoader = validation_loader(BDD100K.Dataset(hyp, valid=True), args, cuda_available)
+    valLoader = validation_loader(BDD100K.Dataset(hyp, valid=True), args, cuda_available)
 
-        for epoch in range(start_epoch, args.max_epochs):
-            model_file_name = os.path.join(args.savedir, f'model_{epoch}.pth')
-            lr = poly_lr_scheduler(args, hyp, optimizers, epoch)
-            print(f"Learning rate: {lr}")
+    for epoch in range(start_epoch, args.max_epochs):
+        model_file_name = os.path.join(args.savedir, f'model_{epoch}.pth')
+        lr = poly_lr_scheduler(args, hyp, optimizers, epoch)
+        print(f"Learning rate: {lr}")
 
-            ema = train(args, trainLoader, train_model, criteria, optimizers, conv_weights, epoch, scaler, args.verbose, ema,
-                        forward=forward, amp_dtype=amp_dtype)
-            if submit_validation is None:
-                print(validation_report(valLoader, eval_model, args))
+        ema = train(args, trainLoader, train_model, criteria, optimizers, conv_weights, epoch, scaler, args.verbose, ema,
+                    forward=forward, amp_dtype=amp_dtype)
 
-            torch.save((ema.ema if use_ema else model).state_dict(), model_file_name)
-            save_checkpoint({
-                'epoch': epoch + 1,
-                'state_dict': model.state_dict(),
-                'ema_state_dict': ema.ema.state_dict() if use_ema else None,
-                'updates': ema.updates if use_ema else None,
-                'optimizer': {name: optimizer.state_dict() for name, optimizer in optimizers.items()},
-                'lr': lr
-            }, os.path.join(args.savedir, 'checkpoint.pth.tar'))
-            if submit_validation is not None:
-                submit_validation(epoch, model_file_name)
+        torch.save((ema.ema if use_ema else model).state_dict(), model_file_name)
+        save_checkpoint({
+            'epoch': epoch + 1,
+            'state_dict': model.state_dict(),
+            'ema_state_dict': ema.ema.state_dict() if use_ema else None,
+            'updates': ema.updates if use_ema else None,
+            'optimizer': {name: optimizer.state_dict() for name, optimizer in optimizers.items()},
+            'lr': lr
+        }, os.path.join(args.savedir, 'checkpoint.pth.tar'))
+        metrics = validation_report(valLoader, eval_model, args)
+        print(f"Validation epoch {epoch + 1}: {metrics}", flush=True)
 
 if __name__ == '__main__':
     parser = ArgumentParser()
@@ -138,8 +133,6 @@ if __name__ == '__main__':
     parser.add_argument('--verbose', action='store_true', help='Enable verbose logging')
     parser.add_argument('--ema', action=BooleanOptionalAction, default=True,
                         help='Use Exponential Moving Average (EMA) for validation and saved model weights (default: enabled)')
-    parser.add_argument('--parallel-val', action=BooleanOptionalAction, default=True,
-                        help='Validate saved epoch weights in a background process (default: enabled)')
     parser.add_argument('--compile', action=BooleanOptionalAction,
                         help='Use torch.compile (default: enabled on CPU or one visible GPU)')
     args = parser.parse_args()
