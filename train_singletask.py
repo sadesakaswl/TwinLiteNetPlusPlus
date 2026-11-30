@@ -11,7 +11,7 @@ from argparse import ArgumentParser, BooleanOptionalAction
 from model.model import SingleLiteNetPlus
 from loss import SigleLoss
 from utils import build_optimizers, load_optimizer_state, train, val_one, netParams, save_checkpoint, poly_lr_scheduler
-from utils import parallel_validation, validation_loader
+from utils import parallel_validation, training_amp_dtype, validation_loader
 import BDD100K
 
 class ModelEMA:
@@ -85,7 +85,8 @@ def train_net(args, hyp):
         print(f"=> Loaded checkpoint '{args.resume}' (epoch {start_epoch})")
     
     forward = torch.compile(model, mode='max-autotune') if getattr(args, 'compile', True) else None
-    scaler = torch.amp.GradScaler('cuda', enabled=cuda_available)
+    amp_dtype = training_amp_dtype(model)
+    scaler = torch.amp.GradScaler('cuda', enabled=amp_dtype == torch.float16)
     
     device = next(model.parameters()).device
     dataset_type = partial(BDD100K.DatasetOneTask, task=args.task)
@@ -99,7 +100,7 @@ def train_net(args, hyp):
             print(f"Learning rate: {lr}")
 
             ema = train(args, trainLoader, model, criteria, optimizers, conv_weights, epoch, scaler, args.verbose, ema,
-                        forward=forward)
+                        forward=forward, amp_dtype=amp_dtype)
             if submit_validation is None:
                 print(validation_report(valLoader, ema.ema if use_ema else model, args))
 
