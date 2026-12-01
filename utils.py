@@ -94,19 +94,7 @@ def poly_lr_scheduler(args, hyp, optimizers, epoch, power=1.5):
     return lr
 
 
-def training_amp_dtype(model):
-    device = next(model.parameters()).device
-    if device.type != 'cuda':
-        return None
-    # shortcut: DataParallel workers use default FP16; use per-replica autocast to enable BF16 there.
-    if isinstance(model, nn.DataParallel):
-        return torch.float16
-    with torch.cuda.device(device):
-        return torch.bfloat16 if torch.cuda.is_bf16_supported(including_emulation=False) else torch.float16
-
-
-def train(args, train_loader, model, criterion, optimizers, conv_weights, epoch, scaler, verbose=False, ema=None,
-          forward=None, amp_dtype=None):
+def train(args, train_loader, model, criterion, optimizers, conv_weights, epoch, scaler, verbose=False, ema=None, forward=None):
     model.train()
     forward = model if forward is None else forward
     device = next(model.parameters()).device
@@ -119,14 +107,9 @@ def train(args, train_loader, model, criterion, optimizers, conv_weights, epoch,
     for i, (_,input, target) in pbar:
         model.zero_grad(set_to_none=True)
         input = input.to(device, dtype=torch.float32, non_blocking=True) / 255.0
-        with torch.autocast(device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
-            output = forward(input)
-        if amp_dtype is not None:
-            if isinstance(output, tuple):
-                output = tuple(logits.float() for logits in output)
-            else:
-                output = output.float()
-        focal_loss,tversky_loss,loss = criterion(output,target)
+        output = forward(input)
+        with torch.autocast(device.type, enabled=device.type == 'cuda'):
+            focal_loss,tversky_loss,loss = criterion(output,target)
 
         scaler.scale(loss).backward()
         for param, matrix in conv_weights:
